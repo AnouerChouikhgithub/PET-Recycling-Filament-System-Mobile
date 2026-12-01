@@ -51,11 +51,14 @@ Exact physical-phone sequence (same Wi-Fi; replace the IP with `ipconfig`'s
 IPv4 address of this PC and the port with the one you chose):
 
 ```bash
-# terminal 1 — backend reachable from the LAN, not only loopback
-php -S 0.0.0.0:8000 -t public
+# one free port for both terminals — 8000 is only the convention
+PORT=8000
 
-# terminal 2 — mobile, from the repository root
-EXPO_PUBLIC_API_BASE_URL=http://192.168.1.109:8000/api npm start -- -c
+# terminal 1 — backend reachable from the LAN, not only loopback
+php -S 0.0.0.0:$PORT -t public
+
+# terminal 2 — mobile, from the repository root (same port)
+EXPO_PUBLIC_API_BASE_URL=http://192.168.1.109:$PORT/api npm start -- -c
 ```
 
 Metro then prints an `exp://<PC LAN IP>:8081` URL; the phone loads the bundle
