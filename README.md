@@ -270,6 +270,8 @@ regenerates app icons, not screenshots.
 | `localhost` works on phone | localhost is the phone | Use the LAN IP |
 | Android emulator cannot reach backend | Wrong host | Use `http://10.0.2.2:8000/api` |
 | `.env` change ignored | Metro cache | Stop Metro and run `npm start -- -c` |
+| Phone cannot load the bundle | `expo start --lan` bound `127.0.0.1` (observed on Windows here) | `adb reverse tcp:8081 tcp:8081` over USB, or `npx expo start --tunnel` |
+| `php -S 0.0.0.0:8000` fails, port in use | Another service (e.g. Docker) already holds 8000 | Run Symfony on another port and use that same port in `EXPO_PUBLIC_API_BASE_URL` |
 | Login returns `429` | Rate limit | Wait `Retry-After`, or relax the limiter in local backend config |
 | Image gallery broken | Wrong relative path | Paths are relative to the repository root |
 | `deviceAcknowledged` always `false` | No matched device ack | Expected without a real gateway publishing `command_ack`; broker acceptance alone never sets it |
