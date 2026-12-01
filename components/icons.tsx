@@ -249,14 +249,6 @@ export const ThermometerIcon = (p: IconProps) => (
   </Svg>
 )
 
-export const GaugeIcon = (p: IconProps) => (
-  <Svg {...base(p)}>
-    <Path d="M4.5 17.5a8.5 8.5 0 1 1 15 0" />
-    <Path d="m12 14 3.5-5" />
-    <Circle cx="12" cy="14.5" r="1.4" fill={p.color} />
-  </Svg>
-)
-
 export const FanIcon = (p: IconProps) => (
   <Svg {...base(p)}>
     <Circle cx="12" cy="12" r="1.6" fill={p.color} />

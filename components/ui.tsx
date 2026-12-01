@@ -324,67 +324,6 @@ export function Segmented<T extends string>({
 
 /* ================= Inputs ================= */
 
-export function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string
-  hint?: string
-  children: ReactNode
-}) {
-  const { theme } = useTheme()
-  return (
-    <View>
-      <Text style={{ ...t.micro, color: theme.text2, marginBottom: 7, letterSpacing: 0.3 }}>
-        {label.toUpperCase()}
-      </Text>
-      {children}
-      {hint && (
-        <Text style={{ ...t.sub, color: theme.text2, marginTop: 6 }}>{hint}</Text>
-      )}
-    </View>
-  )
-}
-
-export function AppTextInput({
-  suffix,
-  style,
-  ...rest
-}: React.ComponentProps<typeof TextInput> & { suffix?: string }) {
-  const { theme } = useTheme()
-  const input = (
-    <TextInput
-      placeholderTextColor={theme.text3}
-      style={[
-        {
-          backgroundColor: theme.surface,
-          borderRadius: radius.md,
-          borderWidth: StyleSheet.hairlineWidth * 1.5,
-          borderColor: theme.borderStrong,
-          color: theme.text,
-          fontSize: 15,
-          fontWeight: '600',
-          paddingHorizontal: spacing.lg,
-          paddingVertical: 13,
-        },
-        suffix ? { paddingRight: 44 } : null,
-        style,
-      ]}
-      {...rest}
-    />
-  )
-  if (!suffix) return input
-  return (
-    <View>
-      {input}
-      <View pointerEvents="none" style={{ position: 'absolute', right: 14, top: 0, bottom: 0, justifyContent: 'center' }}>
-        <Text style={{ color: theme.text3, fontSize: 12.5, fontWeight: '700' }}>{suffix}</Text>
-      </View>
-    </View>
-  )
-}
-
 export function SearchInput(props: React.ComponentProps<typeof TextInput>) {
   const { theme } = useTheme()
   return (
