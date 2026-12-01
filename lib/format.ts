@@ -15,7 +15,8 @@ export function timeAgo(iso: string): string {
   return formatDate(iso)
 }
 
-export function formatDate(iso: string): string {
+/** Internal: used by timeAgo/formatDateTime, never imported elsewhere. */
+function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',

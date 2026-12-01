@@ -35,5 +35,5 @@ export type {
 } from './api'
 
 /** Theme preference. UI-only — nothing comparable in the backend. */
-export type Theme = 'light' | 'dark'
+type Theme = 'light' | 'dark'
 export type ThemeMode = Theme | 'system'

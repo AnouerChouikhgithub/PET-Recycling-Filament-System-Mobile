@@ -21,7 +21,7 @@
 import type { AgentToolCall, AgentUsage } from '../data/api'
 
 /** Backend limits (AgentConfig). The client mirrors them to fail fast. */
-export const AGENT_MIN_MESSAGE_CHARS = 1
+const AGENT_MIN_MESSAGE_CHARS = 1
 export const AGENT_MESSAGE_MAX_CHARS = 4000
 
 /**
@@ -69,7 +69,7 @@ export class AgentRequestError extends Error {
 }
 
 /** The parts of a transport failure this module needs (ApiError fits it). */
-export interface AgentFailure {
+interface AgentFailure {
   code?: string
   message?: string
   status?: number
@@ -225,7 +225,7 @@ export function parseDeleteResult(data: unknown): { deleted: boolean; conversati
 
 /* ------------------------------------------------- transcript presentation */
 
-export type ChatRole = 'user' | 'assistant'
+type ChatRole = 'user' | 'assistant'
 
 export interface ChatMessage {
   id: string
@@ -237,7 +237,7 @@ export interface ChatMessage {
 }
 
 /** Human labels for the five read-only tools the backend exposes. */
-export const TOOL_LABELS: Record<string, string> = {
+const TOOL_LABELS: Record<string, string> = {
   list_my_machines: 'Checked your machines',
   get_latest_telemetry: 'Read the latest telemetry',
   get_recent_events: 'Read recent machine events',
@@ -245,7 +245,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_audit_log: 'Read the machine activity log',
 }
 
-export interface ToolCallPresentation {
+interface ToolCallPresentation {
   /** Known tool -> friendly label; unknown tool -> the raw name (a constant). */
   label: string
   /** Backend-provided summary verbatim (e.g. "get_latest_telemetry: 12 row(s)"). */
