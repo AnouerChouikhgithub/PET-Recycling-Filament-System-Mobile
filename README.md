@@ -14,17 +14,41 @@ README is the contract).
 
 ## Backend setup (first run)
 
-1. Start the Symfony backend (`../PET-Recycling-Filament-System-Backend/README.md`)
-   — by default on `http://127.0.0.1:8000`.
-2. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL`:
-   - **Physical device (Expo Go):** your PC's **LAN IP**, e.g.
+1. Start the Symfony backend (`../PET-Recycling-Filament-System-Backend/README.md`).
+   For a **physical phone** the server **must bind `0.0.0.0`**. `127.0.0.1`,
+   `localhost`, `::1` and even `192.168.x.x:<port>` bind one interface only: the
+   API then answers on this PC and nowhere else, and the phone fails with a
+   network error that looks exactly like a bug in the app.
+
+   ```bash
+   # 0.0.0.0 = every interface, which is what the phone needs
+   php -S 0.0.0.0:8000 -t public
+   ```
+
+2. **The port is a local choice.** `8000` is only the convention used in these
+   examples; any free port works, provided the same port appears in three
+   places: the `php -S` bind, `EXPO_PUBLIC_API_BASE_URL`, and (if Windows
+   asks) the firewall rule. Check what is already listening with
+   `netstat -ano \| findstr :8000` — if another service holds it, use another
+   port (e.g. `8001`) instead of stopping that service.
+3. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL` to that same
+   host and port:
+   - **Physical device (Expo Go):** `http://<PC LAN IP>:<port>/api`, e.g.
      `http://192.168.1.109:8000/api` — `localhost` on the phone is the phone.
-   - **Android emulator:** `http://10.0.2.2:8000/api` maps to the host.
-3. Restart Metro after changing `.env` (`npm start -- -c`); values are embedded
+   - **Android emulator:** `http://10.0.2.2:<port>/api` maps to the host.
+   - **Browser on this PC:** `http://127.0.0.1:<port>/api`.
+4. Restart Metro after changing `.env` (`npm start -- -c`); values are embedded
    at start.
 
-Exact physical-phone sequence (same Wi-Fi, replace the IP with `ipconfig`'s
-IPv4 address of this PC):
+Verify the API from the PC **and** from the phone's browser before blaming the
+app — `200 {"status":"ok"}` from both proves bind, port and firewall at once:
+
+```bash
+curl http://<PC LAN IP>:<port>/api/health
+```
+
+Exact physical-phone sequence (same Wi-Fi; replace the IP with `ipconfig`'s
+IPv4 address of this PC and the port with the one you chose):
 
 ```bash
 # terminal 1 — backend reachable from the LAN, not only loopback
@@ -34,9 +58,13 @@ php -S 0.0.0.0:8000 -t public
 EXPO_PUBLIC_API_BASE_URL=http://192.168.1.109:8000/api npm start -- -c
 ```
 
-Then scan the QR code. On Windows, allow Node/PHP through the firewall for the
-private network if the phone times out. `127.0.0.1`/`localhost` in the phone's
-browser is the phone itself, never this PC.
+Metro then prints an `exp://<PC LAN IP>:8081` URL; the phone loads the bundle
+over Wi-Fi, so no USB or `adb reverse` is needed. If it prints
+`exp://localhost:8081` instead, Metro is bound to loopback — see Troubleshooting.
+
+On Windows, allow Node/PHP through the firewall for the private network if the
+phone times out. `127.0.0.1`/`localhost` in the phone's browser is the phone
+itself, never this PC.
 
 Dev accounts come from backend fixtures (dev only):
 `anouer@3awedlou.app` / `3awedlou-dev`.
@@ -270,8 +298,9 @@ regenerates app icons, not screenshots.
 | `localhost` works on phone | localhost is the phone | Use the LAN IP |
 | Android emulator cannot reach backend | Wrong host | Use `http://10.0.2.2:8000/api` |
 | `.env` change ignored | Metro cache | Stop Metro and run `npm start -- -c` |
-| Phone cannot load the bundle | `expo start --lan` bound `127.0.0.1` (observed on Windows here) | `adb reverse tcp:8081 tcp:8081` over USB, or `npx expo start --tunnel` |
-| `php -S 0.0.0.0:8000` fails, port in use | Another service (e.g. Docker) already holds 8000 | Run Symfony on another port and use that same port in `EXPO_PUBLIC_API_BASE_URL` |
+| Phone cannot load the bundle | Metro bound `127.0.0.1` instead of every interface | `netstat -ano \| findstr :8081` must show `0.0.0.0:8081`. The usual cause is an inherited `NODE_OPTIONS` preload (some agent/sandbox tooling forces Node listeners onto loopback); start Metro with it cleared — `NODE_OPTIONS= npx expo start --lan` in Git Bash, `set NODE_OPTIONS=` then `npm start` in cmd. Otherwise allow Node on the private network, or fall back to `adb reverse tcp:8081 tcp:8081` / `npx expo start --tunnel` |
+| API fails only from the phone | Backend bound to loopback | Bind `0.0.0.0` (`php -S 0.0.0.0:<port>`), never `127.0.0.1`/`localhost` |
+| `php -S 0.0.0.0:8000` fails, port in use | Another service (e.g. Docker) already holds 8000 | The port is a local choice: run Symfony on another port and use that same port in `EXPO_PUBLIC_API_BASE_URL` |
 | Login returns `429` | Rate limit | Wait `Retry-After`, or relax the limiter in local backend config |
 | Image gallery broken | Wrong relative path | Paths are relative to the repository root |
 | `deviceAcknowledged` always `false` | No matched device ack | Expected without a real gateway publishing `command_ack`; broker acceptance alone never sets it |
