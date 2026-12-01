@@ -110,7 +110,8 @@ describe('SessionCard command feedback', () => {
   })
 
   it('describes buffered delivery as not sent', async () => {
-    mockMachine.pauseSession.mockResolvedValue({ ...accepted, delivery: 'buffered_not_sent', accepted: false })
+    // The backend buffers a command it accepted but could not publish.
+    mockMachine.pauseSession.mockResolvedValue({ ...accepted, delivery: 'buffered_not_sent' })
     renderCard()
 
     fireEvent.press(screen.getByText('Pause'))
@@ -120,6 +121,20 @@ describe('SessionCard command feedback', () => {
     expect(severity).toBe('success')
     expect(title).toBe('Command accepted')
     expect(message).toMatch(/not sent/i)
+  })
+
+  it('reports a non-accepted result as rejected, not as accepted', async () => {
+    mockMachine.pauseSession.mockResolvedValue({ ...accepted, accepted: false })
+    renderCard()
+
+    fireEvent.press(screen.getByText('Pause'))
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1))
+    const [severity, title, message] = mockPush.mock.calls[0]
+    expect(severity).toBe('error')
+    expect(title).toBe('Command rejected')
+    expect(message).toMatch(/rejected/i)
+    expect(message).toMatch(/nothing was sent/i)
   })
 
   it('defers physical outcome to telemetry after broker acceptance', async () => {

@@ -10,7 +10,13 @@ import assert from 'node:assert/strict'
 
 import view from '../.test-build/lib/machineView.js'
 
-const { buildSensors, buildSubsystems } = view
+const {
+  buildSensors,
+  buildSubsystems,
+  MOTOR_SPEED_COMMAND_PERCENT_MIN,
+  MOTOR_SPEED_PERCENT_MAX,
+  FAN_UNSUPPORTED_NOTE,
+} = view
 
 const NOW = new Date('2026-11-10T12:00:00.000Z').getTime()
 const ago = (seconds) => new Date(NOW - seconds * 1000).toISOString()
@@ -94,7 +100,7 @@ test('an explicit zero or false is a real reading, not missing data', () => {
   assert.equal(sensor(readings, 'temp').value, 0)
   assert.equal(sensor(readings, 'motor').value, 0)
   assert.equal(sensor(readings, 'feed').value, 0)
-  assert.equal(sensor(readings, 'fan').value, 0, 'an explicit fanState=false is reported as 0%')
+  assert.equal(sensor(readings, 'fan').value, null, 'the fan channel has no hardware, so fanState is never drawn as 0%')
 })
 
 test('a stale sample is treated as absent', () => {
@@ -144,7 +150,8 @@ test('subsystems map an explicit fresh false to off and true to on', () => {
   const byKey = Object.fromEntries(states.map((state) => [state.key, state]))
   assert.equal(byKey.heater.state, 'on')
   assert.equal(byKey.motor.state, 'off')
-  assert.equal(byKey.cooling.state, 'on')
+  assert.equal(byKey.cooling.supported, false, 'the fan has no hardware, so fanState=true proves nothing')
+  assert.equal(byKey.cooling.state, 'unknown')
 })
 
 test('subsystems are unknown when the machine is offline or the sample is stale', () => {
@@ -159,6 +166,45 @@ test('subsystems are unknown when the machine is offline or the sample is stale'
     NOW,
   )
   assert.ok(stale.filter((state) => state.key !== 'spooler').every((state) => state.state === 'unknown'))
+})
+
+test('motor speed is a percentage of full speed — never steps/s', () => {
+  const readings = buildSensors(dashboard({ telemetry: telemetry({ motorSpeed: 42 }) }), NOW)
+  const motor = sensor(readings, 'motor')
+  assert.equal(motor.unit, '%')
+  assert.equal(motor.value, 42)
+  assert.deepEqual([motor.min, motor.max], [0, MOTOR_SPEED_PERCENT_MAX])
+  assert.doesNotMatch(`${motor.unit}${motor.value}`, /steps/i)
+})
+
+test('a speed command cannot start below 1 % — the firmware rejects 0 %', () => {
+  assert.equal(MOTOR_SPEED_COMMAND_PERCENT_MIN, 1)
+  assert.equal(MOTOR_SPEED_PERCENT_MAX, 100)
+})
+
+test('the fan is unsupported: no reading and no percentage, whatever fanState says', () => {
+  for (const fanState of [null, true, false]) {
+    const readings = buildSensors(
+      dashboard({ status: 'extruding', telemetry: telemetry({ fanState, temperature: 200 }) }),
+      NOW,
+    )
+    const fan = sensor(readings, 'fan')
+    assert.equal(fan.supported, false)
+    assert.equal(fan.value, null)
+    assert.equal(fan.unit, '')
+    assert.deepEqual(fan.history, [])
+    assert.equal(fan.note, FAN_UNSUPPORTED_NOTE)
+  }
+})
+
+test('the cooling subsystem is reported as unsupported, never as on', () => {
+  const cooling = buildSubsystems(
+    dashboard({ status: 'extruding', telemetry: telemetry({ fanState: true }) }),
+    NOW,
+  ).find((state) => state.key === 'cooling')
+  assert.equal(cooling.supported, false)
+  assert.equal(cooling.state, 'unknown')
+  assert.equal(cooling.detail, FAN_UNSUPPORTED_NOTE)
 })
 
 test('the spooler is never claimed on from session status alone', () => {

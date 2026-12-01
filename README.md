@@ -58,7 +58,7 @@ must be on the same Wi-Fi, or use the Android emulator.
 | `npm run android` | Start + launch on a connected Android device/emulator |
 | `npm run ios` | Start + launch in the iOS simulator (macOS only) |
 | `npm run typecheck` | Strict `tsc --noEmit` |
-| `npm test` | Compiles pure modules, runs 51 Node tests, then 5 Jest suites |
+| `npm test` | Compiles pure modules, runs 56 Node tests, then 5 Jest suites / 30 tests |
 | `npx expo export --platform android --output-dir dist` | Metro production bundle smoke test |
 
 ## Screens and backend calls
@@ -82,10 +82,18 @@ Filament, AgentChat**.
 
 * **Unreported is not zero.** `lib/machineView.ts` keeps a channel `null` unless
   the sample is fresh; the UI shows “Not reported”, never a fabricated `0`/`off`.
-  Fan history does not turn `null` into zero; the spooler is `unknown` because no
-  spooler channel exists.
-* **Units are not invented.** Motor speed has no confirmed firmware unit and is
-  labelled “unit unverified”; charts do not uppercase it into a fake symbol.
+  The fan is unsupported, so it has no value to zero-fill; the spooler is
+  `unknown` because no spooler channel exists.
+* **Motor speed is a percentage.** `setMotorSpeed` and telemetry `motorSpeed`
+  are **0–100 % of full speed** (100 % = 2500 steps/s) in the backend, web,
+  mobile and firmware contracts. Only the ESP32 gateway converts a percentage
+  into steps, so this app never shows steps/s and never converts. A speed
+  *command* starts at 1 % — the firmware rejects 0 % (use stop/pause); a
+  *reported* 0 is still a real reading (motor stopped).
+* **The fan is unsupported.** The Mega rejects `setFan` and the hardware has no
+  fan channel, so the app shows “Unsupported” instead of a percentage or an
+  “off” state, whatever `fanState` the backend happens to store. No fan control
+  is offered.
 * **Totals are measured only.** PET/filament kilograms come from reported
   recycling/production masses; missing values are labelled, not counted as zero.
   Bottle/CO₂e figures are estimates with the factors stated in the UI.
@@ -112,8 +120,10 @@ Filament, AgentChat**.
 ├── lib/                        # pure helpers: agentContract, machineView, alerts, commandDelivery, telemetryFreshness, useAgentChat
 ├── __tests__/                  # Node tests for pure modules + Jest render tests
 ├── theme/                      # design tokens + modes
-├── scripts/generate-assets.py  # icon/splash generation helper
-├── assets/                     # app icons and splash
+├── scripts/generate-assets.py  # icon/splash generation helper (writes the PNGs)
+├── assets/                     # app icons + splash (PNGs used by app.json;
+│                               #  the .svg files are the hand-drawn sources)
+├── docs/screenshots/           # README gallery captures
 └── README.md
 ```
 
@@ -148,6 +158,7 @@ not frozen on stale data. There is no WebSocket/SSE client; setting
 | Refresh rotation on 401 (single-flight) | Prepared — mocked fetch/SecureStore tests; no device or live-backend run |
 | Home/Machine/Recycling/Impact/Filament/History/Profile screens | Implemented |
 | Null/stale telemetry, unit and delivery honesty | Implemented (Node + render tests) |
+| Motor speed as % (0–100), fan shown as unsupported | Implemented (Node + render tests); no hardware run |
 | Guarded command UI with delivery copy | Implemented (backend guard verified; no physical device) |
 | Alerts + read state | Implemented (derived client-side) |
 | CSV spec-sheet export | Implemented (depends on device sharing availability) |
@@ -159,14 +170,16 @@ not frozen on stale data. There is no WebSocket/SSE client; setting
 
 ```bash
 npm run typecheck    # tsc --noEmit
-npm run test:unit    # node --test: 51 tests
-npm run test:render  # jest: 5 suites / 29 tests
+npm run test:unit    # node --test: 56 tests
+npm run test:render  # jest: 5 suites / 30 tests
 npm test             # tsconfig.tests.json + both suites
 ```
 
-Latest results (2026-11-11, round 5): typecheck passes; **51 Node tests pass** and
-**5 Jest suites / 29 tests pass**. Linting is not configured. The three render
-suites mock `lib/storage`, so nothing reaches the native SecureStore and the run
+Latest results (2026-12-01): typecheck passes; **56 Node tests pass** and
+**5 Jest suites / 30 tests pass**; `npx expo export --platform android` bundles
+1014 modules. These ran on **Node 22.23.3** on Windows even though `engines`
+and `.nvmrc` ask for Node 24 — CI reads `.nvmrc`, so CI is the Node 24 run.
+Linting is not configured. The three render suites mock `lib/storage`, so nothing reaches the native SecureStore and the run
 logs no console errors; a console error in a render test is a failure again.
 
 CI (`.github/workflows/ci.yml`) reads `.nvmrc`, installs with `npm ci`, then
@@ -260,6 +273,8 @@ regenerates app icons, not screenshots.
 | Login returns `429` | Rate limit | Wait `Retry-After`, or relax the limiter in local backend config |
 | Image gallery broken | Wrong relative path | Paths are relative to the repository root |
 | `deviceAcknowledged` always `false` | No matched device ack | Expected without a real gateway publishing `command_ack`; broker acceptance alone never sets it |
+| Cooling reads “Unsupported” | The fan is not driven by the hardware | Expected: `setFan` is rejected by the Mega and no fan channel is reported |
+| Expo Go says “Project is incompatible” | Store Expo Go now ships only the newest SDK | SDK 57 needs the SDK 57 Expo Go build (Android: expo.dev/go or `npx expo start` + `a`; iOS: `eas go` or a development build) |
 
 ## Roadmap
 

@@ -14,6 +14,7 @@ export function Gauge({
   unit,
   decimals = 0,
   status = 'nominal',
+  supported = true,
   target,
 }: {
   value: number | null
@@ -24,6 +25,8 @@ export function Gauge({
   decimals?: number
   status?: 'nominal' | 'warning' | 'error'
   target?: number | null
+  /** false: no hardware source — the gauge shows "Unsupported", never a value. */
+  supported?: boolean
 }) {
   const { theme } = useTheme()
   const pct = value == null ? 0 : clamp01((value - min) / (max - min || 1))
@@ -79,10 +82,10 @@ export function Gauge({
           pointerEvents="none"
         >
           <Text style={{ fontSize: 17, fontWeight: '800', color: theme.text, letterSpacing: -0.3 }}>
-            {value == null ? 'Not reported' : value.toFixed(decimals)}
+            {!supported ? 'Unsupported' : value == null ? 'Not reported' : value.toFixed(decimals)}
           </Text>
           <Text style={{ fontSize: 8.5, fontWeight: '700', color: theme.text3, letterSpacing: 0.6 }}>
-            {unit === 'unit unverified' ? unit : unit.toUpperCase()}
+            {supported ? unit.toUpperCase() : ''}
           </Text>
         </View>
       </View>
