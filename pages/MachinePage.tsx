@@ -215,12 +215,12 @@ export function MachinePage() {
                         </Text>
                       </View>
                       <Text style={{ fontSize: 11, color: theme.text3, fontWeight: '600', marginTop: 3 }}>
-                        {unsupported ? s.note : s.target == null ? 'Target not reported' : `Target ${s.target} ${s.unit}`}
+                        {s.note ?? (s.target == null ? 'Target not reported' : `Target ${s.target} ${s.unit}`)}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: 4 }}>
                       <Badge tone={unsupported || noData ? 'neutral' : s.status === 'nominal' ? 'success' : s.status === 'warning' ? 'warning' : 'danger'}>
-                        {unsupported ? 'Unsupported' : noData ? '—' : s.status === 'nominal' ? 'Nominal' : s.status === 'warning' ? 'Off-target' : 'Critical'}
+                        {unsupported ? 'Not reported' : noData ? '—' : s.status === 'nominal' ? 'Nominal' : s.status === 'warning' ? 'Off-target' : 'Critical'}
                       </Badge>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                         {!noData && !unsupported && <Sparkline data={s.history} status={s.status} />}

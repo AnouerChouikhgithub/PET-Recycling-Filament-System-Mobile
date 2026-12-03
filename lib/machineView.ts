@@ -17,8 +17,13 @@ export const MOTOR_SPEED_PERCENT_MAX = 100
  */
 export const MOTOR_SPEED_COMMAND_PERCENT_MIN = 1
 
-/** The current machine hardware does not drive the cooling fan. */
-export const FAN_UNSUPPORTED_NOTE = 'Fan not supported by this hardware'
+/**
+ * The Mega drives the fans and accepts setFan (0–100 %), but the ESP32 gateway
+ * publishes no fan channel. The applied speed can only be read on the Mega's
+ * USB console, so it is never inferred here from a command or from fanState.
+ */
+export const FAN_SPEED_NOT_REPORTED_NOTE =
+  'Fan speed is not reported by the gateway — the applied speed is unconfirmed'
 
 export interface SensorReading {
   id: 'temp' | 'motor' | 'fan' | 'feed'
@@ -111,11 +116,11 @@ export function buildSensors(view: MachineDashboardView, now = Date.now()): Sens
       id: 'fan',
       label: 'Cooling Fan',
       shortLabel: 'Cooling',
-      // The Mega rejects setFan and the hardware has no fan channel: this row
-      // must never show a reading, a percentage or an "off" state.
+      // The Mega applies setFan, but no fan channel is reported: this row must
+      // never show a reading, a percentage or an "off" state.
       unit: '',
-      supported: false,
-      note: FAN_UNSUPPORTED_NOTE,
+      supported: true,
+      note: FAN_SPEED_NOT_REPORTED_NOTE,
       value: null,
       target: null,
       status: 'nominal',
@@ -170,9 +175,9 @@ export function buildSubsystems(view: MachineDashboardView, now = Date.now()): S
     {
       key: 'cooling',
       label: 'Cooling',
-      detail: FAN_UNSUPPORTED_NOTE,
-      // No fan hardware exists, so a reported fanState proves nothing.
-      supported: false,
+      detail: FAN_SPEED_NOT_REPORTED_NOTE,
+      // No fan channel is published, so a command proves nothing about motion.
+      supported: true,
       state: 'unknown',
     },
     {

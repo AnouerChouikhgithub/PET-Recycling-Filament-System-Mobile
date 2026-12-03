@@ -15,7 +15,7 @@ const {
   buildSubsystems,
   MOTOR_SPEED_COMMAND_PERCENT_MIN,
   MOTOR_SPEED_PERCENT_MAX,
-  FAN_UNSUPPORTED_NOTE,
+  FAN_SPEED_NOT_REPORTED_NOTE,
 } = view
 
 const NOW = new Date('2026-11-10T12:00:00.000Z').getTime()
@@ -100,7 +100,7 @@ test('an explicit zero or false is a real reading, not missing data', () => {
   assert.equal(sensor(readings, 'temp').value, 0)
   assert.equal(sensor(readings, 'motor').value, 0)
   assert.equal(sensor(readings, 'feed').value, 0)
-  assert.equal(sensor(readings, 'fan').value, null, 'the fan channel has no hardware, so fanState is never drawn as 0%')
+  assert.equal(sensor(readings, 'fan').value, null, 'no fan channel is reported, so fanState is never drawn as 0%')
 })
 
 test('a stale sample is treated as absent', () => {
@@ -150,7 +150,7 @@ test('subsystems map an explicit fresh false to off and true to on', () => {
   const byKey = Object.fromEntries(states.map((state) => [state.key, state]))
   assert.equal(byKey.heater.state, 'on')
   assert.equal(byKey.motor.state, 'off')
-  assert.equal(byKey.cooling.supported, false, 'the fan has no hardware, so fanState=true proves nothing')
+  assert.equal(byKey.cooling.supported, true, 'the fans are driven, but fanState proves no applied speed')
   assert.equal(byKey.cooling.state, 'unknown')
 })
 
@@ -182,29 +182,29 @@ test('a speed command cannot start below 1 % — the firmware rejects 0 %', () =
   assert.equal(MOTOR_SPEED_PERCENT_MAX, 100)
 })
 
-test('the fan is unsupported: no reading and no percentage, whatever fanState says', () => {
+test('the fan speed is never invented: no reading and no percentage, whatever fanState says', () => {
   for (const fanState of [null, true, false]) {
     const readings = buildSensors(
       dashboard({ status: 'extruding', telemetry: telemetry({ fanState, temperature: 200 }) }),
       NOW,
     )
     const fan = sensor(readings, 'fan')
-    assert.equal(fan.supported, false)
+    assert.equal(fan.supported, true)
     assert.equal(fan.value, null)
     assert.equal(fan.unit, '')
     assert.deepEqual(fan.history, [])
-    assert.equal(fan.note, FAN_UNSUPPORTED_NOTE)
+    assert.equal(fan.note, FAN_SPEED_NOT_REPORTED_NOTE)
   }
 })
 
-test('the cooling subsystem is reported as unsupported, never as on', () => {
+test('the cooling subsystem never claims the fans are on', () => {
   const cooling = buildSubsystems(
     dashboard({ status: 'extruding', telemetry: telemetry({ fanState: true }) }),
     NOW,
   ).find((state) => state.key === 'cooling')
-  assert.equal(cooling.supported, false)
+  assert.equal(cooling.supported, true)
   assert.equal(cooling.state, 'unknown')
-  assert.equal(cooling.detail, FAN_UNSUPPORTED_NOTE)
+  assert.equal(cooling.detail, FAN_SPEED_NOT_REPORTED_NOTE)
 })
 
 test('the spooler is never claimed on from session status alone', () => {
