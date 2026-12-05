@@ -1,20 +1,5 @@
 /** Formatting helpers — all display text goes through these for consistency. */
 
-export function formatKg(kg: number, digits = 1): string {
-  return `${kg.toFixed(digits)} kg`
-}
-
-export function formatGrams(g: number): string {
-  return `${Math.round(g).toLocaleString('en-US')} g`
-}
-
-export function formatDuration(minutes: number): string {
-  const h = Math.floor(minutes / 60)
-  const m = Math.round(minutes % 60)
-  if (h === 0) return `${m} min`
-  return m === 0 ? `${h}h` : `${h}h ${m}m`
-}
-
 /** "2h ago", "5d ago", "just now" */
 export function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime()
@@ -30,7 +15,8 @@ export function timeAgo(iso: string): string {
   return formatDate(iso)
 }
 
-export function formatDate(iso: string): string {
+/** Internal: used by timeAgo/formatDateTime, never imported elsewhere. */
+function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',

@@ -53,7 +53,11 @@ export function MachinePage() {
     setBusy(true)
     try {
       const result = await action()
-      toast.push('success', 'Command accepted', commandDeliveryMessage(result))
+      toast.push(
+        result.accepted ? 'success' : 'error',
+        result.accepted ? 'Command accepted' : 'Command rejected',
+        commandDeliveryMessage(result),
+      )
     } catch (err) {
       toast.push('error', 'Command rejected', (err as Error).message)
     } finally {
@@ -194,6 +198,7 @@ export function MachinePage() {
             <View style={{ marginTop: 4 }}>
               {sensors.map((s, idx) => {
                 const noData = s.value == null
+                const unsupported = !s.supported
                 return (
                   <View
                     key={s.id}
@@ -210,18 +215,18 @@ export function MachinePage() {
                         </Text>
                       </View>
                       <Text style={{ fontSize: 11, color: theme.text3, fontWeight: '600', marginTop: 3 }}>
-                        {s.target == null ? 'Target not reported' : `Target ${s.target} ${s.unit}`}
+                        {s.note ?? (s.target == null ? 'Target not reported' : `Target ${s.target} ${s.unit}`)}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                      <Badge tone={noData ? 'neutral' : s.status === 'nominal' ? 'success' : s.status === 'warning' ? 'warning' : 'danger'}>
-                        {noData ? '—' : s.status === 'nominal' ? 'Nominal' : s.status === 'warning' ? 'Off-target' : 'Critical'}
+                      <Badge tone={unsupported || noData ? 'neutral' : s.status === 'nominal' ? 'success' : s.status === 'warning' ? 'warning' : 'danger'}>
+                        {unsupported ? 'Not reported' : noData ? '—' : s.status === 'nominal' ? 'Nominal' : s.status === 'warning' ? 'Off-target' : 'Critical'}
                       </Badge>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-                        {!noData && <Sparkline data={s.history} status={s.status} />}
+                        {!noData && !unsupported && <Sparkline data={s.history} status={s.status} />}
                         <Text style={{ fontSize: 16, fontWeight: '800', color: theme.text }}>
-                          {s.value == null ? 'Not reported' : s.value.toFixed(s.decimals ?? 0)}
-                          {s.value != null && <Text style={{ fontSize: 10.5, color: theme.text3, fontWeight: '700' }}> {s.unit}</Text>}
+                          {unsupported ? '—' : s.value == null ? 'Not reported' : s.value.toFixed(s.decimals ?? 0)}
+                          {!unsupported && s.value != null && <Text style={{ fontSize: 10.5, color: theme.text3, fontWeight: '700' }}> {s.unit}</Text>}
                         </Text>
                       </View>
                     </View>
@@ -262,8 +267,8 @@ export function MachinePage() {
                         {sub.detail}
                       </Text>
                     </View>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: known ? theme.text3 : theme.warning }}>
-                      {on ? 'On' : known ? 'Off' : 'Unknown'}
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: !sub.supported || known ? theme.text3 : theme.warning }}>
+                      {!sub.supported ? 'Unsupported' : on ? 'On' : known ? 'Off' : 'Unknown'}
                     </Text>
                   </View>
                 )

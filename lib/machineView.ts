@@ -1,11 +1,39 @@
 import type { MachineDashboardView, MachineTelemetry } from '../data/api'
 import { describeTelemetryFreshness } from './telemetryFreshness'
 
+/**
+ * Motor speed is a PERCENTAGE of full speed, 0–100 — identical in the backend,
+ * web, mobile and firmware contracts. 100 % = 2500 steps/s and ONLY the ESP32
+ * gateway converts a percentage into steps, so this app never converts and never
+ * displays steps/s.
+ */
+export const MOTOR_SPEED_PERCENT_MAX = 100
+
+/**
+ * A speed COMMAND of 0 % is rejected by the firmware (use `stop`/`pause`
+ * instead), so any speed input starts at 1. A reported telemetry value of 0 is
+ * still a real reading: the motor is stopped. This app exposes no speed control
+ * today; the bound is declared here so an input cannot be added below 1 %.
+ */
+export const MOTOR_SPEED_COMMAND_PERCENT_MIN = 1
+
+/**
+ * The Mega drives the fans and accepts setFan (0–100 %), but the ESP32 gateway
+ * publishes no fan channel. The applied speed can only be read on the Mega's
+ * USB console, so it is never inferred here from a command or from fanState.
+ */
+export const FAN_SPEED_NOT_REPORTED_NOTE =
+  'Fan speed is not reported by the gateway — the applied speed is unconfirmed'
+
 export interface SensorReading {
   id: 'temp' | 'motor' | 'fan' | 'feed'
   label: string
   shortLabel: string
   unit: string
+  /** false: the machine has no hardware source for this channel. */
+  supported: boolean
+  /** Why a channel is unsupported; shown instead of a reading. */
+  note: string | null
   /** null means absent or stale, never a fabricated zero. */
   value: number | null
   target: number | null
@@ -20,6 +48,8 @@ export interface Subsystem {
   key: 'heater' | 'motor' | 'cooling' | 'spooler'
   label: string
   detail: string
+  /** false: the hardware cannot drive this subsystem (explained in `detail`). */
+  supported: boolean
   /** unknown means absent or stale; only an explicit fresh false is off. */
   state: 'on' | 'off' | 'fault' | 'unknown'
 }
@@ -34,7 +64,6 @@ export function buildSensors(view: MachineDashboardView, now = Date.now()): Sens
     : null
   const value = <T,>(pick: (telemetry: MachineTelemetry) => T | null): T | null =>
     freshSample ? pick(freshSample) : null
-  const fanState = value((telemetry) => telemetry.fanState)
   const historyOf = (pick: (telemetry: MachineTelemetry) => number | null): number[] =>
     view.recentTelemetry
       .filter((telemetry) => describeTelemetryFreshness(telemetry.recordedAt, now).label === 'fresh')
@@ -59,6 +88,8 @@ export function buildSensors(view: MachineDashboardView, now = Date.now()): Sens
       label: 'Extruder Temp',
       shortLabel: 'Extruder',
       unit: '°C',
+      supported: true,
+      note: null,
       value: temperature,
       target: temperatureTarget,
       status: tempStatus,
@@ -70,23 +101,30 @@ export function buildSensors(view: MachineDashboardView, now = Date.now()): Sens
       id: 'motor',
       label: 'Motor Speed',
       shortLabel: 'Motor',
-      unit: 'unit unverified',
+      // Percent of full speed (contract); the gateway alone converts to steps/s.
+      unit: '%',
+      supported: true,
+      note: null,
       value: value((telemetry) => telemetry.motorSpeed),
       target: null,
       status: 'nominal',
       history: historyOf((telemetry) => telemetry.motorSpeed),
       min: 0,
-      max: 100,
+      max: MOTOR_SPEED_PERCENT_MAX,
     },
     {
       id: 'fan',
       label: 'Cooling Fan',
       shortLabel: 'Cooling',
-      unit: '%',
-      value: fanState == null ? null : fanState ? 100 : 0,
+      // The Mega applies setFan, but no fan channel is reported: this row must
+      // never show a reading, a percentage or an "off" state.
+      unit: '',
+      supported: true,
+      note: FAN_SPEED_NOT_REPORTED_NOTE,
+      value: null,
       target: null,
       status: 'nominal',
-      history: historyOf((telemetry) => telemetry.fanState == null ? null : telemetry.fanState ? 100 : 0),
+      history: [],
       min: 0,
       max: 100,
     },
@@ -95,6 +133,8 @@ export function buildSensors(view: MachineDashboardView, now = Date.now()): Sens
       label: 'Feed Rate',
       shortLabel: 'Feed',
       unit: 'mm/s',
+      supported: true,
+      note: null,
       value: value((telemetry) => telemetry.filamentSpeed),
       target: null,
       status: 'nominal',
@@ -122,25 +162,30 @@ export function buildSubsystems(view: MachineDashboardView, now = Date.now()): S
       key: 'heater',
       label: 'Heater',
       detail: t?.targetTemperature != null ? `Target ${Math.round(t.targetTemperature)}°C` : 'Not reported',
+      supported: true,
       state: stateFor(t?.heaterState),
     },
     {
       key: 'motor',
       label: 'Extruder Motor',
-      detail: t?.motorSpeed != null ? `${Math.round(t.motorSpeed)} (unit unverified)` : 'Not reported',
+      detail: t?.motorSpeed != null ? `${Math.round(t.motorSpeed)} % of full speed` : 'Not reported',
+      supported: true,
       state: stateFor(t?.motorState),
     },
     {
       key: 'cooling',
       label: 'Cooling',
-      detail: t?.fanState == null ? 'Not reported' : `Fan ${t.fanState ? 'on' : 'off'}`,
-      state: stateFor(t?.fanState),
+      detail: FAN_SPEED_NOT_REPORTED_NOTE,
+      // No fan channel is published, so a command proves nothing about motion.
+      supported: true,
+      state: 'unknown',
     },
     {
       key: 'spooler',
       label: 'Spooler',
       detail: view.activeSession ? 'Session marked in progress' : 'No active session',
       // Session status does not prove physical spooler motion.
+      supported: true,
       state: 'unknown',
     },
   ]

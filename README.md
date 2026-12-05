@@ -14,29 +14,60 @@ README is the contract).
 
 ## Backend setup (first run)
 
-1. Start the Symfony backend (`../PET-Recycling-Filament-System-Backend/README.md`)
-   — by default on `http://127.0.0.1:8000`.
-2. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL`:
-   - **Physical device (Expo Go):** your PC's **LAN IP**, e.g.
+1. Start the Symfony backend (`../PET-Recycling-Filament-System-Backend/README.md`).
+   For a **physical phone** the server **must bind `0.0.0.0`**. `127.0.0.1`,
+   `localhost`, `::1` and even `192.168.x.x:<port>` bind one interface only: the
+   API then answers on this PC and nowhere else, and the phone fails with a
+   network error that looks exactly like a bug in the app.
+
+   ```bash
+   # 0.0.0.0 = every interface, which is what the phone needs
+   php -S 0.0.0.0:8000 -t public
+   ```
+
+2. **The port is a local choice.** `8000` is only the convention used in these
+   examples; any free port works, provided the same port appears in three
+   places: the `php -S` bind, `EXPO_PUBLIC_API_BASE_URL`, and (if Windows
+   asks) the firewall rule. Check what is already listening with
+   `netstat -ano \| findstr :8000` — if another service holds it, use another
+   port (e.g. `8001`) instead of stopping that service.
+3. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL` to that same
+   host and port:
+   - **Physical device (Expo Go):** `http://<PC LAN IP>:<port>/api`, e.g.
      `http://192.168.1.109:8000/api` — `localhost` on the phone is the phone.
-   - **Android emulator:** `http://10.0.2.2:8000/api` maps to the host.
-3. Restart Metro after changing `.env` (`npm start -- -c`); values are embedded
+   - **Android emulator:** `http://10.0.2.2:<port>/api` maps to the host.
+   - **Browser on this PC:** `http://127.0.0.1:<port>/api`.
+4. Restart Metro after changing `.env` (`npm start -- -c`); values are embedded
    at start.
 
-Exact physical-phone sequence (same Wi-Fi, replace the IP with `ipconfig`'s
-IPv4 address of this PC):
+Verify the API from the PC **and** from the phone's browser before blaming the
+app — `200 {"status":"ok"}` from both proves bind, port and firewall at once:
 
 ```bash
-# terminal 1 — backend reachable from the LAN, not only loopback
-php -S 0.0.0.0:8000 -t public
-
-# terminal 2 — mobile, from the repository root
-EXPO_PUBLIC_API_BASE_URL=http://192.168.1.109:8000/api npm start -- -c
+curl http://<PC LAN IP>:<port>/api/health
 ```
 
-Then scan the QR code. On Windows, allow Node/PHP through the firewall for the
-private network if the phone times out. `127.0.0.1`/`localhost` in the phone's
-browser is the phone itself, never this PC.
+Exact physical-phone sequence (same Wi-Fi; replace the IP with `ipconfig`'s
+IPv4 address of this PC and the port with the one you chose):
+
+```bash
+# one free port for both terminals — 8000 is only the convention
+PORT=8000
+
+# terminal 1 — backend reachable from the LAN, not only loopback
+php -S 0.0.0.0:$PORT -t public
+
+# terminal 2 — mobile, from the repository root (same port)
+EXPO_PUBLIC_API_BASE_URL=http://192.168.1.109:$PORT/api npm start -- -c
+```
+
+Metro then prints an `exp://<PC LAN IP>:8081` URL; the phone loads the bundle
+over Wi-Fi, so no USB or `adb reverse` is needed. If it prints
+`exp://localhost:8081` instead, Metro is bound to loopback — see Troubleshooting.
+
+On Windows, allow Node/PHP through the firewall for the private network if the
+phone times out. `127.0.0.1`/`localhost` in the phone's browser is the phone
+itself, never this PC.
 
 Dev accounts come from backend fixtures (dev only):
 `anouer@3awedlou.app` / `3awedlou-dev`.
@@ -58,7 +89,7 @@ must be on the same Wi-Fi, or use the Android emulator.
 | `npm run android` | Start + launch on a connected Android device/emulator |
 | `npm run ios` | Start + launch in the iOS simulator (macOS only) |
 | `npm run typecheck` | Strict `tsc --noEmit` |
-| `npm test` | Compiles pure modules, runs 51 Node tests, then 5 Jest suites |
+| `npm test` | Compiles pure modules, runs 56 Node tests, then 5 Jest suites / 30 tests |
 | `npx expo export --platform android --output-dir dist` | Metro production bundle smoke test |
 
 ## Screens and backend calls
@@ -82,10 +113,18 @@ Filament, AgentChat**.
 
 * **Unreported is not zero.** `lib/machineView.ts` keeps a channel `null` unless
   the sample is fresh; the UI shows “Not reported”, never a fabricated `0`/`off`.
-  Fan history does not turn `null` into zero; the spooler is `unknown` because no
-  spooler channel exists.
-* **Units are not invented.** Motor speed has no confirmed firmware unit and is
-  labelled “unit unverified”; charts do not uppercase it into a fake symbol.
+  The fan is unsupported, so it has no value to zero-fill; the spooler is
+  `unknown` because no spooler channel exists.
+* **Motor speed is a percentage.** `setMotorSpeed` and telemetry `motorSpeed`
+  are **0–100 % of full speed** (100 % = 2500 steps/s) in the backend, web,
+  mobile and firmware contracts. Only the ESP32 gateway converts a percentage
+  into steps, so this app never shows steps/s and never converts. A speed
+  *command* starts at 1 % — the firmware rejects 0 % (use stop/pause); a
+  *reported* 0 is still a real reading (motor stopped).
+* **The fan is unsupported.** The Mega rejects `setFan` and the hardware has no
+  fan channel, so the app shows “Unsupported” instead of a percentage or an
+  “off” state, whatever `fanState` the backend happens to store. No fan control
+  is offered.
 * **Totals are measured only.** PET/filament kilograms come from reported
   recycling/production masses; missing values are labelled, not counted as zero.
   Bottle/CO₂e figures are estimates with the factors stated in the UI.
@@ -112,8 +151,10 @@ Filament, AgentChat**.
 ├── lib/                        # pure helpers: agentContract, machineView, alerts, commandDelivery, telemetryFreshness, useAgentChat
 ├── __tests__/                  # Node tests for pure modules + Jest render tests
 ├── theme/                      # design tokens + modes
-├── scripts/generate-assets.py  # icon/splash generation helper
-├── assets/                     # app icons and splash
+├── scripts/generate-assets.py  # icon/splash generation helper (writes the PNGs)
+├── assets/                     # app icons + splash (PNGs used by app.json;
+│                               #  the .svg files are the hand-drawn sources)
+├── docs/screenshots/           # README gallery captures
 └── README.md
 ```
 
@@ -148,6 +189,7 @@ not frozen on stale data. There is no WebSocket/SSE client; setting
 | Refresh rotation on 401 (single-flight) | Prepared — mocked fetch/SecureStore tests; no device or live-backend run |
 | Home/Machine/Recycling/Impact/Filament/History/Profile screens | Implemented |
 | Null/stale telemetry, unit and delivery honesty | Implemented (Node + render tests) |
+| Motor speed as % (0–100), fan shown as unsupported | Implemented (Node + render tests); no hardware run |
 | Guarded command UI with delivery copy | Implemented (backend guard verified; no physical device) |
 | Alerts + read state | Implemented (derived client-side) |
 | CSV spec-sheet export | Implemented (depends on device sharing availability) |
@@ -159,14 +201,16 @@ not frozen on stale data. There is no WebSocket/SSE client; setting
 
 ```bash
 npm run typecheck    # tsc --noEmit
-npm run test:unit    # node --test: 51 tests
-npm run test:render  # jest: 5 suites / 29 tests
+npm run test:unit    # node --test: 56 tests
+npm run test:render  # jest: 5 suites / 30 tests
 npm test             # tsconfig.tests.json + both suites
 ```
 
-Latest results (2026-11-11, round 5): typecheck passes; **51 Node tests pass** and
-**5 Jest suites / 29 tests pass**. Linting is not configured. The three render
-suites mock `lib/storage`, so nothing reaches the native SecureStore and the run
+Latest results (2026-12-01): typecheck passes; **56 Node tests pass** and
+**5 Jest suites / 30 tests pass**; `npx expo export --platform android` bundles
+1014 modules. These ran on **Node 22.23.3** on Windows even though `engines`
+and `.nvmrc` ask for Node 24 — CI reads `.nvmrc`, so CI is the Node 24 run.
+Linting is not configured. The three render suites mock `lib/storage`, so nothing reaches the native SecureStore and the run
 logs no console errors; a console error in a render test is a failure again.
 
 CI (`.github/workflows/ci.yml`) reads `.nvmrc`, installs with `npm ci`, then
@@ -257,9 +301,14 @@ regenerates app icons, not screenshots.
 | `localhost` works on phone | localhost is the phone | Use the LAN IP |
 | Android emulator cannot reach backend | Wrong host | Use `http://10.0.2.2:8000/api` |
 | `.env` change ignored | Metro cache | Stop Metro and run `npm start -- -c` |
+| Phone cannot load the bundle | Metro bound `127.0.0.1` instead of every interface | `netstat -ano \| findstr :8081` must show `0.0.0.0:8081`. The usual cause is an inherited `NODE_OPTIONS` preload (some agent/sandbox tooling forces Node listeners onto loopback); start Metro with it cleared — `NODE_OPTIONS= npx expo start --lan` in Git Bash, `set NODE_OPTIONS=` then `npm start` in cmd. Otherwise allow Node on the private network, or fall back to `adb reverse tcp:8081 tcp:8081` / `npx expo start --tunnel` |
+| API fails only from the phone | Backend bound to loopback | Bind `0.0.0.0` (`php -S 0.0.0.0:<port>`), never `127.0.0.1`/`localhost` |
+| `php -S 0.0.0.0:8000` fails, port in use | Another service (e.g. Docker) already holds 8000 | The port is a local choice: run Symfony on another port and use that same port in `EXPO_PUBLIC_API_BASE_URL` |
 | Login returns `429` | Rate limit | Wait `Retry-After`, or relax the limiter in local backend config |
 | Image gallery broken | Wrong relative path | Paths are relative to the repository root |
 | `deviceAcknowledged` always `false` | No matched device ack | Expected without a real gateway publishing `command_ack`; broker acceptance alone never sets it |
+| Cooling reads “Unsupported” | The fan is not driven by the hardware | Expected: `setFan` is rejected by the Mega and no fan channel is reported |
+| Expo Go says “Project is incompatible” | Store Expo Go now ships only the newest SDK | SDK 57 needs the SDK 57 Expo Go build (Android: expo.dev/go or `npx expo start` + `a`; iOS: `eas go` or a development build) |
 
 ## Roadmap
 

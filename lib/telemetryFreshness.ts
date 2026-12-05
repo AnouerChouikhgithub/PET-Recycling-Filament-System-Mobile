@@ -15,12 +15,12 @@
 /** Literal string the backend uses for a channel with no hardware source. */
 export const NOT_REPORTED = 'Not reported'
 
-export const TELEMETRY_STALE_AFTER_SECONDS = 120
-export const TELEMETRY_VERY_STALE_AFTER_SECONDS = 600
+const TELEMETRY_STALE_AFTER_SECONDS = 120
+const TELEMETRY_VERY_STALE_AFTER_SECONDS = 600
 
 export type FreshnessLabel = 'fresh' | 'stale' | 'very_stale' | 'unknown'
 
-export interface TelemetryFreshness {
+interface TelemetryFreshness {
   /** Whole seconds since the sample was recorded; null when not known. */
   ageSeconds: number | null
   label: FreshnessLabel

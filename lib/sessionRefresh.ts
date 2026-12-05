@@ -16,13 +16,13 @@ export interface TokenPair {
   refresh_token: string
 }
 
-export interface RefreshStore {
+interface RefreshStore {
   getRefreshToken(): Promise<string | null>
   saveTokens(tokens: TokenPair): Promise<void>
   clearSession(): Promise<void>
 }
 
-export interface RefreshTransport {
+interface RefreshTransport {
   /** Resolves null for any non-success response; may throw for network errors. */
   refresh(refreshToken: string): Promise<TokenPair | null>
 }

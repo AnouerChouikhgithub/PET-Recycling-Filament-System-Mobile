@@ -85,8 +85,8 @@ export function HomePage() {
         {machine.connected && temp ? (
           <View style={styles.sensorStrip}>
             <Gauge value={temp.value} min={0} max={temp.max} label="Extruder" unit="°C" status={temp.status} target={temp.target} />
-            <Gauge value={motor.value} min={0} max={motor.max} label="Motor" unit={motor.unit} status={motor.status} target={motor.target} />
-            <Gauge value={fan.value} min={0} max={fan.max} label="Cooling" unit="%" status={fan.status} target={fan.target} />
+            <Gauge value={motor.value} min={motor.min} max={motor.max} label="Motor" unit={motor.unit} status={motor.status} target={motor.target} />
+            <Gauge value={fan.value} min={fan.min} max={fan.max} label="Cooling" unit={fan.unit} status={fan.status} supported={fan.supported} />
           </View>
         ) : (
           <StateBlock

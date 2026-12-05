@@ -30,7 +30,11 @@ export function SessionCard({ onStartSession }: { onStartSession?: () => void })
     setBusy(true)
     try {
       const result = await action()
-      toast.push('success', 'Command accepted', commandDeliveryMessage(result))
+      toast.push(
+        result.accepted ? 'success' : 'error',
+        result.accepted ? 'Command accepted' : 'Command rejected',
+        commandDeliveryMessage(result),
+      )
     } catch (error) {
       toast.push('error', 'Command rejected', (error as Error).message)
     } finally {
