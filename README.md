@@ -12,6 +12,9 @@ resource.
 This app shares the **same backend and contract as the web app** (the backend
 README is the contract).
 
+Repository map and the honest state of every part:
+[https://github.com/AnouerChouikhgithub/pet-recycling-filament-system/blob/main/docs/PROJECT-OVERVIEW.md](https://github.com/AnouerChouikhgithub/pet-recycling-filament-system/blob/main/docs/PROJECT-OVERVIEW.md).
+
 ## Backend setup (first run)
 
 1. Start the Symfony backend (`../PET-Recycling-Filament-System-Backend/README.md`).
@@ -69,8 +72,9 @@ On Windows, allow Node/PHP through the firewall for the private network if the
 phone times out. `127.0.0.1`/`localhost` in the phone's browser is the phone
 itself, never this PC.
 
-Dev accounts come from backend fixtures (dev only):
-`anouer@3awedlou.app` / `3awedlou-dev`.
+Dev accounts come from the backend **demo fixtures** (development only).
+The fixture load takes their password from `DEV_FIXTURE_PASSWORD`; no password
+lives in any repository. The backend must point at `db_3awedlou_demo`.
 
 ## Run it
 
@@ -179,7 +183,6 @@ Filament, AgentChat**.
 ├── scripts/generate-assets.py  # icon/splash generation helper (writes the PNGs)
 ├── assets/                     # app icons + splash (PNGs used by app.json;
 │                               #  the .svg files are the hand-drawn sources)
-├── docs/screenshots/           # README gallery captures
 └── README.md
 ```
 
@@ -218,7 +221,7 @@ controls at once, not one tick later. There is no WebSocket/SSE client; setting
 | Home/Machine/Recycling/Impact/Filament/History/Profile screens | Implemented |
 | Null/stale telemetry, unit and delivery honesty | Implemented (Node + render tests) |
 | Motor speed as % (0–100) and fan duty as commanded % | Implemented (Node + render tests); no hardware run |
-| Controls cards (fans linked/separate, stepper, temperature) with Apply, “edited, not applied”, applied value + age and device ack | Implemented (Node + render tests); the backend on this branch does not serve `fanLinked`/`fanAPercent`/`fanBPercent` yet, so no live API run |
+| Controls cards (fans linked/separate, stepper, temperature) with Apply, “edited, not applied”, applied value + age and device ack | Implemented (Node + render tests); the backend on `feat/controls-v2` serves `fanLinked`/`fanAPercent`/`fanBPercent`, but no phone or emulator run against it has been recorded |
 | Sensor fault + fault code card | Implemented (Node + render tests); no real sample with a fault code was seen |
 | 3 s auto-refresh while foregrounded, paused in the background | Implemented (Jest AppState test) |
 | Guarded command UI with delivery copy | Implemented (backend guard verified; no physical device) |
@@ -301,15 +304,11 @@ holds placeholders.
 
 ## Screenshots
 
-| Dark | Light |
-|---|---|
-| ![Home dark](docs/screenshots/home-dark.png) | ![Home light](docs/screenshots/home-light.png) |
-| ![Machine dark](docs/screenshots/machine-dark.png) | ![Machine light](docs/screenshots/machine-light.png) |
-| ![Recycling dark](docs/screenshots/recycling-dark.png) | ![Recycling light](docs/screenshots/recycling-light.png) |
-| ![Impact dark](docs/screenshots/impact-dark.png) | ![Impact light](docs/screenshots/impact-light.png) |
-
-The committed PNGs are the current captures; `scripts/generate-assets.py`
-regenerates app icons, not screenshots.
+The old captures were removed from this repository on 2026-12-08. They were
+mockups, not the app: they showed a "Demo mode" banner, 208 °C with a 210 °C
+target, 72 % motor speed and sessions dated 2025. New captures come from the
+running app against the backend demo database (`db_3awedlou_demo`). Do not add
+a picture that the app cannot produce.
 
 ## Security notes
 
