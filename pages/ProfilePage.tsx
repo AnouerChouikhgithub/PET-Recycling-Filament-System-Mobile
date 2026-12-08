@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useMachine } from '../contexts/MachineContext'
 import { useTheme } from '../contexts/ThemeContext'
 import { timeAgo } from '../lib/format'
+import { realtimeService } from '../realtime/realtimeService'
 import { radius, spacing } from '../theme/tokens'
 import { AppButton, Badge, Card, CardHead, Sheet, Toggle } from '../components/ui'
 import {
@@ -183,7 +184,7 @@ export function ProfilePage() {
         <CardHead
           icon={<SettingsIcon size={15} color={theme.text3} />}
           title="Machines"
-          action={<Badge tone={realtimeMode === 'polling' ? 'neutral' : 'success'}>{realtimeMode === 'polling' ? '10 s refresh' : 'live'}</Badge>}
+          action={<Badge tone={realtimeMode === 'polling' ? 'neutral' : 'success'}>{realtimeMode === 'polling' ? `${Math.round(realtimeService.refreshMs / 1000)} s refresh` : 'live'}</Badge>}
         />
         <View style={{ marginTop: 4 }}>
           {machines.map((m) => (
@@ -294,7 +295,14 @@ export function ProfilePage() {
           <SpecRow k="App version" v="0.1.0 (React Native / Expo)" />
           <SpecRow k="Backend" v="Symfony API (shared with web)" />
           <SpecRow k="Device" v={machine.deviceName} />
-          <SpecRow k="Data source" v={realtimeMode === 'polling' ? 'API polling · 10 s' : 'Live stream'} />
+          <SpecRow
+            k="Data source"
+            v={
+              realtimeMode === 'polling'
+                ? `API polling · ${Math.round(realtimeService.refreshMs / 1000)} s`
+                : 'Live stream'
+            }
+          />
         </Card>
       </Sheet>
 
