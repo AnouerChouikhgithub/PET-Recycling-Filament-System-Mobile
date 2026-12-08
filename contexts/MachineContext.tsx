@@ -35,6 +35,8 @@ import type {
   Machine,
   MachineAlert,
   MachineCommandType,
+  MachineControls,
+  MachineControlsPatch,
   MachineDashboardView,
   MachineSession,
   MachineTelemetry,
@@ -69,6 +71,15 @@ interface MachineCtx {
   resumeSession: () => Promise<MachineCommandResult>
   stopSession: () => Promise<MachineCommandResult>
   sendCommand: (command: MachineCommandType, value?: number) => Promise<MachineCommandResult>
+  /** Saved desired control state (fan / motor / heater target); null until loaded. */
+  controls: MachineControls | null
+  controlsSaving: boolean
+  /** Why the last control load or save failed; null when it worked. */
+  controlsError: string | null
+  /** Persist a partial control change; resolves with the backend's new state. */
+  saveControls: (patch: MachineControlsPatch) => Promise<MachineControls>
+  /** Re-read the saved controls (acks + applied telemetry) now. */
+  refreshControls: () => void
   markAlertRead: (id: string) => void
   markAllAlertsRead: () => void
 }
@@ -101,6 +112,9 @@ export function MachineProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [readIds, setReadIds] = useState<string[]>([])
   const [historyAlerts, setHistoryAlerts] = useState<MachineAlert[]>([])
+  const [controls, setControls] = useState<MachineControls | null>(null)
+  const [controlsSaving, setControlsSaving] = useState(false)
+  const [controlsError, setControlsError] = useState<string | null>(null)
 
   const selectedRef = useRef<string | null>(null)
   useEffect(() => {
@@ -114,6 +128,17 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       .catch(() => {})
   }, [])
 
+  /** Saved controls are an independent resource: a failure leaves the last
+   *  known values in place (never blanked) and is stated on the controls card. */
+  const loadControls = useCallback(async (id: string): Promise<void> => {
+    try {
+      setControls(await machinesApi.controls(id))
+      setControlsError(null)
+    } catch (err) {
+      setControlsError((err as Error).message)
+    }
+  }, [])
+
   /* -------- initial load -------- */
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -124,12 +149,14 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       if (list.length === 0) {
         setSelectedId(null)
         setDashboard(null)
+        setControls(null)
         return
       }
       const id = selectedRef.current ?? (list.find((m) => m.status !== 'offline') ?? list[0]).id
       setSelectedId(id)
       const data = await machinesApi.dashboard(id)
       setDashboard(data)
+      void loadControls(id)
       const history = await machinesApi.sessions(id, { limit: 50 })
       setSessions(history)
     } catch (err) {
@@ -138,24 +165,30 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       setLoading(false)
       setReady(true)
     }
-  }, [])
+  }, [loadControls])
 
   useEffect(() => {
     void load()
   }, [user?.id, load])
 
-  /* -------- realtime subscription (polling transport today) -------- */
+  /* -------- realtime subscription (polling transport today) --------
+   * The service polls every 3 s while the app is foregrounded and stops in the
+   * background, so Home and Machine share one cadence and one AppState rule.
+   * Controls carry the device ack and the applied values, so they are re-read
+   * on the same tick — otherwise a card keeps a stale ack. */
   useEffect(() => {
     if (!selectedId) return
+    const id = selectedId
     const offTelemetry = realtimeService.onTelemetry((_telemetry, dash) => {
       setDashboard(dash)
+      void loadControls(id)
     })
-    realtimeService.subscribeToMachine(selectedId)
+    realtimeService.subscribeToMachine(id)
     return () => {
       offTelemetry()
       realtimeService.unsubscribe()
     }
-  }, [selectedId])
+  }, [selectedId, loadControls])
 
   /* -------- alerts derived from REAL machine state -------- */
   useEffect(() => {
@@ -208,10 +241,38 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       try {
         return await sendMachineCommand(id, command, value)
       } finally {
+        // A command changes the machine, so both the readings and the control
+        // state (ack, applied values) are re-read at once.
         refreshDashboard(id)
+        void loadControls(id)
       }
     },
-    [refreshDashboard],
+    [loadControls, refreshDashboard],
+  )
+
+  const saveControls = useCallback(
+    async (patch: MachineControlsPatch): Promise<MachineControls> => {
+      const id = selectedRef.current
+      if (!id) throw new Error('No machine selected.')
+      setControlsSaving(true)
+      setControlsError(null)
+      try {
+        const next = await machinesApi.saveControls(id, patch)
+        setControls(next)
+        // The PUT response carries this command's dispatch; the dashboard and
+        // the full ack set are re-read so the card shows the machine's answer
+        // and the applied values, not the tap.
+        refreshDashboard(id)
+        void loadControls(id)
+        return next
+      } catch (err) {
+        setControlsError((err as Error).message)
+        throw err
+      } finally {
+        setControlsSaving(false)
+      }
+    },
+    [loadControls, refreshDashboard],
   )
 
   const startSession = useCallback(
@@ -230,19 +291,27 @@ export function MachineProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => {
     const id = selectedRef.current
-    if (id) refreshDashboard(id)
-  }, [refreshDashboard])
+    if (!id) return
+    refreshDashboard(id)
+    void loadControls(id)
+  }, [loadControls, refreshDashboard])
+
+  const refreshControls = useCallback(() => {
+    const id = selectedRef.current
+    if (id) void loadControls(id)
+  }, [loadControls])
 
   const selectMachine = useCallback(
     (id: string) => {
       setSelectedId(id)
       refreshDashboard(id)
+      void loadControls(id)
       machinesApi
         .sessions(id, { limit: 50 })
         .then(setSessions)
         .catch(() => {})
     },
-    [refreshDashboard],
+    [loadControls, refreshDashboard],
   )
 
   /* -------- view models -------- */
@@ -332,6 +401,11 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       resumeSession,
       stopSession,
       sendCommand,
+      controls,
+      controlsSaving,
+      controlsError,
+      saveControls,
+      refreshControls,
       markAlertRead,
       markAllAlertsRead,
     }),
@@ -356,6 +430,11 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       resumeSession,
       stopSession,
       sendCommand,
+      controls,
+      controlsSaving,
+      controlsError,
+      saveControls,
+      refreshControls,
       markAlertRead,
       markAllAlertsRead,
     ],

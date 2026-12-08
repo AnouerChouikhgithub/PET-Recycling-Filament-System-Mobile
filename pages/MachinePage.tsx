@@ -10,6 +10,9 @@ import { useTheme } from '../contexts/ThemeContext'
 import { useToast } from '../contexts/ToastContext'
 import { timeAgo } from '../lib/format'
 import { commandDeliveryMessage } from '../lib/commandDelivery'
+import { describeFault, hasSensorFault } from '../lib/machineHonesty'
+import { realtimeService } from '../realtime/realtimeService'
+import { MachineControlsSection } from '../components/MachineControls'
 import type { MachineCommandResult } from '../data/api'
 import { radius, spacing } from '../theme/tokens'
 import { Sparkline } from '../components/charts'
@@ -48,6 +51,13 @@ export function MachinePage() {
   const [busy, setBusy] = useState(false)
 
   const disconnected = !machine.connected
+  /* The device's own fault code, named by the backend's single code table. */
+  const fault = describeFault(telemetry)
+  const showFault =
+    machine.status === 'error' ||
+    fault.state === 'reported' ||
+    fault.state === 'unknown' ||
+    (fault.state === 'not_reported' && hasSensorFault(telemetry))
 
   const run = async (action: () => Promise<MachineCommandResult>) => {
     setBusy(true)
@@ -162,7 +172,9 @@ export function MachinePage() {
           ) : (
             <Text>
               <Text style={{ fontWeight: '800' }}>Connected via 3awedlou backend. </Text>
-              {realtimeMode === 'polling' ? 'Data refreshes every 10 s.' : 'Live stream active.'}
+              {realtimeMode === 'polling'
+                ? `Data refreshes every ${Math.round(realtimeService.refreshMs / 1000)} s while this screen is open.`
+                : 'Live stream active.'}
             </Text>
           )}
         </Text>
@@ -184,6 +196,62 @@ export function MachinePage() {
         </Card>
       ) : (
         <>
+          {/* Fault — only what the device itself reported */}
+          {showFault && (
+            <Card>
+              <CardHead
+                icon={<WarningIcon size={15} color={theme.warning} />}
+                title={fault.state === 'reported' ? `Fault: ${fault.title} (code ${fault.code})` : 'Fault'}
+                action={<Badge tone="warning">Device report</Badge>}
+              />
+              <View style={{ padding: spacing.lg, paddingTop: 10, gap: 7 }}>
+                {fault.state === 'reported' ? (
+                  <Text style={{ fontSize: 12.5, lineHeight: 18, color: theme.text }}>
+                    <Text style={{ fontWeight: '800' }}>{`${fault.title} · code ${fault.code}. `}</Text>
+                    {fault.meaning}
+                  </Text>
+                ) : fault.state === 'none' ? (
+                  <>
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: theme.text, fontWeight: '800' }}>
+                      Fault code 0 — no fault reported.
+                    </Text>
+                    <Text style={{ fontSize: 12, lineHeight: 18, color: theme.text2 }}>
+                      The machine reports an error status, but its own fault code is 0 (no fault).
+                      The two disagree, so this app cannot name a cause: treat the error as unexplained.
+                    </Text>
+                  </>
+                ) : fault.state === 'unknown' ? (
+                  <>
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: theme.text, fontWeight: '800' }}>
+                      {`Fault code ${fault.code}.`}
+                    </Text>
+                    <Text style={{ fontSize: 12, lineHeight: 18, color: theme.text2 }}>{fault.meaning}</Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: theme.text, fontWeight: '800' }}>
+                      {`${fault.title}.`}
+                    </Text>
+                    <Text style={{ fontSize: 12, lineHeight: 18, color: theme.text2 }}>{fault.meaning}</Text>
+                  </>
+                )}
+                {fault.actions.length > 0 && (
+                  <View style={{ gap: 4, marginTop: 2 }}>
+                    {fault.actions.map((action) => (
+                      <Text key={action} style={{ fontSize: 12, lineHeight: 17, color: theme.text2 }}>
+                        {`• ${action}`}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+                <Text style={{ fontSize: 12, lineHeight: 17, color: theme.text2 }}>
+                  Clearing: not available from this app — the backend has no clear command, so the
+                  latch stays until it opens on the device side.
+                </Text>
+              </View>
+            </Card>
+          )}
+
           {/* Sensors — real telemetry */}
           <Card>
             <CardHead
@@ -219,14 +287,26 @@ export function MachinePage() {
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                      <Badge tone={unsupported || noData ? 'neutral' : s.status === 'nominal' ? 'success' : s.status === 'warning' ? 'warning' : 'danger'}>
-                        {unsupported ? 'Not reported' : noData ? '—' : s.status === 'nominal' ? 'Nominal' : s.status === 'warning' ? 'Off-target' : 'Critical'}
+                      <Badge
+                        tone={
+                          unsupported || noData
+                            ? s.statusTone ?? 'neutral'
+                            : s.statusTone ?? (s.status === 'nominal' ? 'success' : s.status === 'warning' ? 'warning' : 'danger')
+                        }
+                      >
+                        {unsupported
+                          ? 'Not reported'
+                          : s.statusLabel ?? (noData ? '—' : s.status === 'nominal' ? 'Nominal' : s.status === 'warning' ? 'Off-target' : 'Critical')}
                       </Badge>
                       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                         {!noData && !unsupported && <Sparkline data={s.history} status={s.status} />}
-                        <Text style={{ fontSize: 16, fontWeight: '800', color: theme.text }}>
-                          {unsupported ? '—' : s.value == null ? 'Not reported' : s.value.toFixed(s.decimals ?? 0)}
-                          {!unsupported && s.value != null && <Text style={{ fontSize: 10.5, color: theme.text3, fontWeight: '700' }}> {s.unit}</Text>}
+                        <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text, textAlign: 'right', maxWidth: 190 }}>
+                          {unsupported
+                            ? '—'
+                            : s.valueText ?? (s.value == null ? 'Not reported' : s.value.toFixed(s.decimals ?? 0))}
+                          {!unsupported && s.value != null && !s.valueText && (
+                            <Text style={{ fontSize: 10.5, color: theme.text3, fontWeight: '700' }}> {s.unit}</Text>
+                          )}
                         </Text>
                       </View>
                     </View>
@@ -267,14 +347,19 @@ export function MachinePage() {
                         {sub.detail}
                       </Text>
                     </View>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: !sub.supported || known ? theme.text3 : theme.warning }}>
-                      {!sub.supported ? 'Unsupported' : on ? 'On' : known ? 'Off' : 'Unknown'}
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: sub.state === 'fault' ? theme.danger : !sub.supported || known ? theme.text3 : theme.warning }}>
+                      {!sub.supported
+                        ? 'Unsupported'
+                        : sub.stateLabel ?? (on ? 'On' : sub.state === 'fault' ? 'Fault' : known ? 'Off' : 'Unknown')}
                     </Text>
                   </View>
                 )
               })}
             </View>
           </Card>
+
+          {/* Hardware controls — three cards, each with its own Apply */}
+          <MachineControlsSection />
 
           {/* Session control — guarded commands */}
           <Card>

@@ -37,6 +37,8 @@ export type MachineCommandType =
   | 'setTargetTemperature'
   | 'setMotorSpeed'
   | 'setFan'
+  | 'setFanA'
+  | 'setFanB'
 
 export interface User {
   id: string
@@ -67,6 +69,17 @@ export interface Machine {
   owner: string | null
 }
 
+/**
+ * One Mega fault code with its text, built from the backend's single
+ * FaultCodeTable. `code` 0 is the device's own "no fault" report.
+ */
+export interface MachineFault {
+  code: number
+  title: string
+  meaning: string
+  safeUserActions: string[]
+}
+
 export interface MachineTelemetry {
   id: string
   machineId: string
@@ -74,8 +87,22 @@ export interface MachineTelemetry {
   targetTemperature: number | null
   heaterState: boolean | null
   motorState: boolean | null
+  /** Commanded step rate as percent of full speed (0-100); no encoder exists. */
   motorSpeed: number | null
   fanState: boolean | null
+  /**
+   * Applied duty the Mega reports for the LINKED pair: max(fanSpeedA, fanSpeedB).
+   * null = not reported, never 0.
+   */
+  fanSpeed: number | null
+  /** Applied duty of fan A in percent (0-100); null when not reported. */
+  fanSpeedA: number | null
+  /** Applied duty of fan B in percent (0-100); null when not reported. */
+  fanSpeedB: number | null
+  /** Mega FaultCode 0-6; null = the device did not report a code (never 0). */
+  faultCode: number | null
+  /** The table entry for `faultCode`; null = nothing reported. */
+  fault: MachineFault | null
   filamentSpeed: number | null
   filamentDiameter: number | null
   energyConsumption: number | null
@@ -152,6 +179,88 @@ export interface MachineDashboardView extends Machine {
   recentTelemetry: MachineTelemetry[]
   recyclingTotals: RecyclingTotals
 }
+
+/** Latest device ack per command type (from command_ack). */
+export interface MachineControlAck {
+  command: string
+  value: number | null
+  state: 'accepted' | 'rejected' | 'pending'
+  sentAt: string | null
+  acknowledgedAt: string | null
+}
+
+/** What the machine last REPORTED (telemetry) — never what was clicked. */
+export interface MachineControlApplied {
+  machineStatus: string
+  /** Applied duty the Mega reports: max(fanAPercent, fanBPercent) when linked. */
+  fanPercent: number | null
+  fanAPercent: number | null
+  fanBPercent: number | null
+  motorPercent: number | null
+  temperatureC: number | null
+  targetTemperatureC: number | null
+  heaterOn: boolean | null
+  motorOn: boolean | null
+  fanOn: boolean | null
+  sampledAt: string | null
+}
+
+export interface MachineControlDispatchCommand {
+  command: MachineCommandType
+  value: number | null
+  /** sent = guard passed + broker accepted; not_sent = machine offline. */
+  state: 'sent' | 'rejected' | 'unavailable' | 'not_sent'
+  commandId: string | null
+  error: string | null
+}
+
+/** Outcome of the commands this PUT produced (not a measurement). */
+export interface MachineControlDispatch {
+  state: 'sent' | 'offline' | 'unchanged' | 'partial'
+  commands: MachineControlDispatchCommand[]
+}
+
+/** Saved desired control state (fan / motor / heater target). */
+export interface MachineControls {
+  fanOn: boolean
+  motorOn: boolean
+  heaterOn: boolean
+  targetTemperatureC: number | null
+  /**
+   * true = one speed for both fans (`setFan`); false = independent fans
+   * (`setFanA` and `setFanB`). Defaults to true on the backend.
+   */
+  fanLinked: boolean
+  /** Desired cooling fan duty in percent (0–100); null = none set. */
+  fanPercent: number | null
+  /** Desired duty of fan A when `fanLinked` is false; null = none set. */
+  fanAPercent: number | null
+  /** Desired duty of fan B when `fanLinked` is false; null = none set. */
+  fanBPercent: number | null
+  motorSpeed: number | null
+  motorSteps: number | null
+  updatedAt: string | null
+  applied: MachineControlApplied
+  acks: Record<string, MachineControlAck>
+  /** Present only on the PUT response that produced commands. */
+  dispatch: MachineControlDispatch | null
+}
+
+/** Partial update accepted by PUT /api/machines/{id}/controls. */
+export type MachineControlsPatch = Partial<
+  Pick<
+    MachineControls,
+    | 'fanOn'
+    | 'motorOn'
+    | 'heaterOn'
+    | 'targetTemperatureC'
+    | 'fanLinked'
+    | 'fanPercent'
+    | 'fanAPercent'
+    | 'fanBPercent'
+    | 'motorSpeed'
+  >
+>
 
 export type CommandDelivery = 'published_to_broker' | 'buffered_not_sent'
 

@@ -18,7 +18,12 @@ export interface RealtimeHandlers {
   onMachineEvent?: (event: { type: string; payload: Record<string, unknown>; occurredAt: string }) => void
 }
 
-const REFRESH_MS = 10_000
+/**
+ * Home and Machine run on this one tick: 3 s while the app is foregrounded.
+ * `AppState` stops the timer in the background, so a suspended app never keeps
+ * polling and a resumed app is not frozen on stale numbers.
+ */
+const REFRESH_MS = 3_000
 
 class RealtimeService {
   private handlers: RealtimeHandlers = {}
@@ -79,6 +84,11 @@ class RealtimeService {
     return () => {
       if (this.handlers.onMachineEvent === cb) delete this.handlers.onMachineEvent
     }
+  }
+
+  /** The polling period, so a screen can state the real cadence. */
+  get refreshMs(): number {
+    return REFRESH_MS
   }
 
   /** One immediate refresh — used after user actions. */

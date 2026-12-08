@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useMachine } from '../contexts/MachineContext'
+import { realtimeService } from '../realtime/realtimeService'
 import { useTheme } from '../contexts/ThemeContext'
 import { spacing, radius } from '../theme/tokens'
 import { timeAgo } from '../lib/format'
@@ -108,7 +109,7 @@ export function ConnectionRibbon() {
         <View style={styles.ribbonInner}>
           <WifiIcon size={13} color={theme.accentStrong} />
           <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '600', color: theme.accentStrong }}>
-            Connected · 3awedlou backend · {realtimeMode === 'polling' ? '10 s refresh' : 'live'}
+            Connected · 3awedlou backend · {realtimeMode === 'polling' ? `${Math.round(realtimeService.refreshMs / 1000)} s refresh` : 'live'}
           </Text>
         </View>
       </View>
