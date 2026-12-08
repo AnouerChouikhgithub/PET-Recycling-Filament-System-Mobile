@@ -5,6 +5,8 @@ import type {
   FilamentProduction,
   Machine,
   MachineCommandResult,
+  MachineControls,
+  MachineControlsPatch,
   MachineCommandType,
   MachineDashboardView,
   MachineSession,
@@ -62,6 +64,16 @@ export const machinesApi = {
 
   dashboard(id: string): Promise<MachineDashboardView> {
     return api.get(`/machines/${id}/dashboard`)
+  },
+
+  /** Saved desired control state (fan / motor / heater target). */
+  controls(id: string): Promise<MachineControls> {
+    return api.get(`/machines/${id}/controls`)
+  },
+
+  /** Save a partial control change; the backend guards and dispatches it. */
+  saveControls(id: string, patch: MachineControlsPatch): Promise<MachineControls> {
+    return api.put(`/machines/${id}/controls`, patch)
   },
 
   telemetryHistory(id: string, params?: { limit?: number; offset?: number; since?: string }): Promise<MachineTelemetry[]> {

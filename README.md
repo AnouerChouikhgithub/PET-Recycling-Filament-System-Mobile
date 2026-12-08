@@ -100,8 +100,8 @@ Filament, AgentChat**.
 | Screen | Backend calls |
 |---|---|
 | Login / register (auth gate) | `POST /auth/login`, `POST /auth/register`, `GET /me` on restore |
-| Home | `GET /machines`, `GET /machines/{id}/dashboard`, sessions; 10 s dashboard refresh |
-| Machine | dashboard from context; `POST /machines/{id}/commands` (start/pause/resume/stop) |
+| Home | `GET /machines`, `GET /machines/{id}/dashboard`, sessions; 3 s dashboard refresh, stopped in the background |
+| Machine | dashboard from context; `GET`/`PUT /machines/{id}/controls` (three cards: Cooling fans, Stepper motor, Temperature target, each with its own Apply); `POST /machines/{id}/commands` (start/pause/resume/stop) |
 | Recycling | recycling totals, sessions (context) |
 | Impact | `GET /machines/{id}/recycling` |
 | Filament | `GET /machines/{id}/production`; CSV spec sheet via `expo-sharing` |
@@ -113,26 +113,50 @@ Filament, AgentChat**.
 
 * **Unreported is not zero.** `lib/machineView.ts` keeps a channel `null` unless
   the sample is fresh; the UI shows “Not reported”, never a fabricated `0`/`off`.
-  The fan is unsupported, so it has no value to zero-fill; the spooler is
-  `unknown` because no spooler channel exists.
+  The spooler is `unknown` because no spooler channel exists.
+* **Temperature is only judged while heating.** A deviation badge appears only
+  when `heaterState` is true; a cold barrel with the heater off is not “off-target”.
 * **Motor speed is a percentage.** `setMotorSpeed` and telemetry `motorSpeed`
   are **0–100 % of full speed** (100 % = 2500 steps/s) in the backend, web,
   mobile and firmware contracts. Only the ESP32 gateway converts a percentage
   into steps, so this app never shows steps/s and never converts. A speed
   *command* starts at 1 % — the firmware rejects 0 % (use stop/pause); a
   *reported* 0 is still a real reading (motor stopped).
-* **The fan is unsupported.** The Mega rejects `setFan` and the hardware has no
-  fan channel, so the app shows “Unsupported” instead of a percentage or an
-  “off” state, whatever `fanState` the backend happens to store. No fan control
-  is offered.
+* **The stepper is open loop.** Apply sends `motorSpeed` only — it never
+  resumes the motor. The A4988 has no encoder, no coil-current sense and no
+  motor-present signal, so the card calls its value the **commanded rate** and
+  never claims the motor turns or is connected. A stalled, slipping or
+  disconnected motor reads the same.
+* **The fan duty is reported, its rotation is not.** `fanSpeedA` and
+  `fanSpeedB` (0–100 %) are the applied duty of each fan; `fanSpeed` is the
+  contract's combined value, max(A, B), and `extra.fanPercent` is the old
+  mirror for samples written before the channels existed. The fans have no
+  tachometer, so the app never claims they spin, and it never derives a
+  percentage from `fanState`.
+* **Two fans, one checkbox.** The Cooling fans card has **Speed applies to both
+  fans**, checked by default. Checked shows ONE input and Apply sends
+  `{ fanLinked: true, fanPercent }` (one `setFan`). Unchecked shows Fan A and
+  Fan B and Apply sends `{ fanLinked: false, fanAPercent, fanBPercent }`
+  (`setFanA` + `setFanB`). The checkbox alone sends nothing.
+* **Applied is not commanded.** Every card shows the SAVED value, the APPLIED
+  value the machine last reported **with its age** (`applied.sampledAt`), and
+  the device ack with the age of that ack. A rejection is shown as rejected;
+  the firmware's numeric NACK reason is not exposed by the API, and the app
+  says so instead of guessing one.
 * **Totals are measured only.** PET/filament kilograms come from reported
   recycling/production masses; missing values are labelled, not counted as zero.
   Bottle/CO₂e figures are estimates with the factors stated in the UI.
+* **Fault codes come from the backend's table.** `faultCode` 0–6 names the
+  fault on the fault card with the backend's own “what to do” steps. A sample
+  with **no** code says “not reported” — that is not code 0 (“no fault”). When
+  the backend rejected the thermistor reading (`extra.sensorFault`, e.g. the
+  open or shorted divider on A7), the reading is labelled **sensor fault**
+  instead of a number, and the cause is named without inventing a code.
 * **Broker acceptance ≠ execution.** Commands show the backend's `delivery`
   state and never claim the machine ran them; session rows say “session open” or
   “output pending/not reported” instead of “running now”.
 * **Polling is labelled polling.** No WebSocket exists; every screen refreshes
-  every 10 s and says so.
+  every 3 s while the app is foregrounded and says so.
 
 ## Architecture
 
@@ -143,12 +167,13 @@ Filament, AgentChat**.
 │   ├── client.ts               # fetch + SecureStore token + envelope + 401
 │   ├── agent.ts                # assistant endpoints
 │   └── index.ts                # auth/machine endpoint wrappers
-├── realtime/realtimeService.ts # 10 s polling + AppState pause/resume
+├── realtime/realtimeService.ts # 3 s polling + AppState pause/resume
 ├── contexts/                   # Auth, Machine, Theme, Toast
 ├── data/                       # backend contract types + UI types
 ├── pages/                      # Home, Machine, Recycling, Impact, Profile, History, Filament, Login, AgentChat
 ├── components/                 # Shell, SessionCard, charts, ui kit, icons, agent components
-├── lib/                        # pure helpers: agentContract, machineView, alerts, commandDelivery, telemetryFreshness, useAgentChat
+├── lib/                        # pure helpers: agentContract, machineView, machineControls,
+│                               # machineHonesty, alerts, commandDelivery, telemetryFreshness, useAgentChat
 ├── __tests__/                  # Node tests for pure modules + Jest render tests
 ├── theme/                      # design tokens + modes
 ├── scripts/generate-assets.py  # icon/splash generation helper (writes the PNGs)
@@ -172,9 +197,12 @@ Key rules:
 ## Polling / realtime
 
 `realtime/realtimeService.ts` polls `GET /machines/{id}/dashboard` every
-`REFRESH_MS = 10_000` and reports `transport: 'polling'`. `AppState` stops the
-timer in the background and refreshes immediately on return, so a resumed app is
-not frozen on stale data. There is no WebSocket/SSE client; setting
+`REFRESH_MS = 3_000` and reports `transport: 'polling'`. The same tick re-reads
+`GET /machines/{id}/controls` (acks + applied values), so Home and Machine share
+one cadence. `AppState` stops the timer in the background and refreshes
+immediately on return, so a suspended app neither polls nor shows a stale number
+as live. After every command the provider refreshes the dashboard and the
+controls at once, not one tick later. There is no WebSocket/SSE client; setting
 `EXPO_PUBLIC_REALTIME_URL` neither starts a stream nor disables polling.
 
 ## Status
@@ -189,27 +217,31 @@ not frozen on stale data. There is no WebSocket/SSE client; setting
 | Refresh rotation on 401 (single-flight) | Prepared — mocked fetch/SecureStore tests; no device or live-backend run |
 | Home/Machine/Recycling/Impact/Filament/History/Profile screens | Implemented |
 | Null/stale telemetry, unit and delivery honesty | Implemented (Node + render tests) |
-| Motor speed as % (0–100), fan shown as unsupported | Implemented (Node + render tests); no hardware run |
+| Motor speed as % (0–100) and fan duty as commanded % | Implemented (Node + render tests); no hardware run |
+| Controls cards (fans linked/separate, stepper, temperature) with Apply, “edited, not applied”, applied value + age and device ack | Implemented (Node + render tests); the backend on this branch does not serve `fanLinked`/`fanAPercent`/`fanBPercent` yet, so no live API run |
+| Sensor fault + fault code card | Implemented (Node + render tests); no real sample with a fault code was seen |
+| 3 s auto-refresh while foregrounded, paused in the background | Implemented (Jest AppState test) |
 | Guarded command UI with delivery copy | Implemented (backend guard verified; no physical device) |
 | Alerts + read state | Implemented (derived client-side) |
 | CSV spec-sheet export | Implemented (depends on device sharing availability) |
 | AI assistant screen | Prepared — mocked API tests; no live provider |
 | Realtime transport | Future — polling implemented |
-| Device/emulator verification | Future — no device run recorded |
+| Device/emulator verification | Future — **no phone or emulator run has been recorded**, on this branch or any other |
 
 ## Testing and quality
 
 ```bash
 npm run typecheck    # tsc --noEmit
-npm run test:unit    # node --test: 56 tests
-npm run test:render  # jest: 5 suites / 30 tests
+npm run test:unit    # node --test: 86 tests
+npm run test:render  # jest: 6 suites / 42 tests
 npm test             # tsconfig.tests.json + both suites
 ```
 
-Latest results (2026-12-01): typecheck passes; **56 Node tests pass** and
-**5 Jest suites / 30 tests pass**; `npx expo export --platform android` bundles
-1014 modules. These ran on **Node 22.23.3** on Windows even though `engines`
-and `.nvmrc` ask for Node 24 — CI reads `.nvmrc`, so CI is the Node 24 run.
+Latest results (2026-12-08): typecheck passes; **86 Node tests pass** and
+**6 Jest suites / 42 tests pass** (the new `machineControls`, `machineHonesty`
+and `machineControls.render` suites included). These ran on **Node 22.23.3** on
+Windows even though `engines` and `.nvmrc` ask for Node 24 — CI reads `.nvmrc`,
+so CI is the Node 24 run. No device bundle export was re-run for this branch.
 Linting is not configured. The three render suites mock `lib/storage`, so nothing reaches the native SecureStore and the run
 logs no console errors; a console error in a render test is a failure again.
 
@@ -218,9 +250,10 @@ runs typecheck and `npm test` (Node tests and Jest); no device, emulator or
 network access is required.
 
 The pure modules (`lib/agentContract.ts`, `telemetryFreshness.ts`,
-`machineView.ts`, `commandDelivery.ts`, `alerts.ts`) have no React Native
-imports, so `node --test` exercises them directly. Jest (`jest-expo` + Testing
-Library) covers render behaviour in `*.render.test.tsx`.
+`machineView.ts`, `machineControls.ts`, `machineHonesty.ts`,
+`commandDelivery.ts`, `alerts.ts`) have no React Native imports, so `node --test`
+exercises them directly. Jest (`jest-expo` + Testing Library) covers render
+behaviour in `*.render.test.tsx`, including the three control cards.
 
 ## AI assistant (mobile)
 
@@ -307,7 +340,7 @@ regenerates app icons, not screenshots.
 | Login returns `429` | Rate limit | Wait `Retry-After`, or relax the limiter in local backend config |
 | Image gallery broken | Wrong relative path | Paths are relative to the repository root |
 | `deviceAcknowledged` always `false` | No matched device ack | Expected without a real gateway publishing `command_ack`; broker acceptance alone never sets it |
-| Cooling reads “Unsupported” | The fan is not driven by the hardware | Expected: `setFan` is rejected by the Mega and no fan channel is reported |
+| Fan duty reads “not reported” | The machine did not publish `fanSpeedA`/`fanSpeedB` for that sample | Expected on firmware that does not send the channels yet; the card says “not reported”, never 0 % |
 | Expo Go says “Project is incompatible” | Store Expo Go now ships only the newest SDK | SDK 57 needs the SDK 57 Expo Go build (Android: expo.dev/go or `npx expo start` + `a`; iOS: `eas go` or a development build) |
 
 ## Roadmap
