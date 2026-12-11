@@ -36,6 +36,35 @@ import {
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success'
 
+/**
+ * Text that must be wrapped in one <Text> before it reaches a Pressable.
+ *
+ * React Native throws "Text strings must be rendered within a <Text> component."
+ * when a string sits directly in a View. A label such as
+ * `Mark all {count} notifications as read` passes an ARRAY of strings, so the
+ * old `typeof children === 'string'` check let those strings through raw.
+ * Every text-only child list is joined here; null means "has an element child"
+ * and the caller renders the children unchanged.
+ */
+function plainTextChildren(children: ReactNode): string | null {
+  const parts: string[] = []
+  let textOnly = true
+  const walk = (node: ReactNode): void => {
+    if (node === null || node === undefined || typeof node === 'boolean') return
+    if (typeof node === 'string' || typeof node === 'number') {
+      parts.push(String(node))
+      return
+    }
+    if (Array.isArray(node)) {
+      node.forEach(walk)
+      return
+    }
+    textOnly = false
+  }
+  walk(children)
+  return textOnly && parts.length > 0 ? parts.join('') : null
+}
+
 export function AppButton({
   variant = 'primary',
   size = 'md',
@@ -57,6 +86,7 @@ export function AppButton({
 }) {
   const { theme } = useTheme()
   const off = disabled || loading
+  const buttonText = plainTextChildren(children)
 
   const bg =
     variant === 'primary'
@@ -102,9 +132,9 @@ export function AppButton({
       ]}
     >
       {loading && <ActivityIndicator size="small" color={fg} style={{ marginRight: 7 }} />}
-      {typeof children === 'string' ? (
+      {buttonText !== null ? (
         <Text style={{ color: fg, fontSize: size === 'sm' ? 13 : 14.5, fontWeight: '700' }}>
-          {children}
+          {buttonText}
         </Text>
       ) : (
         children
